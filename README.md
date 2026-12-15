@@ -29,6 +29,7 @@ PLUGINS = ["pelican.plugins.tabular"]
 {% table data/concerts.yaml fields="title,venue" %}       {# venue_ref → plain text #}
 {% table data/concerts.yaml fields="title,venue:link" %}  {# venue_ref → link #}
 {% table data/concerts.yaml group_by="venue.city" %}      {# group by a field of the referenced record #}
+{% table data/sites.yaml layout="cards" title_field="name" link_field="url" %}  {# cards, see below #}
 ```
 
 ### Shortcode parameters
@@ -48,6 +49,8 @@ PLUGINS = ["pelican.plugins.tabular"]
 | `aria_columns` | Comma-separated columns whose links should get an `aria-label` taken from the column header, giving icon-only link text (e.g. an emoji) an accessible name |
 | `ref_text_field` | Field (within the referenced record) used as link text for `<field>_ref` columns, both for the plain-text default and for `:link` cells (overrides `TABULAR_REF_TEXT_FIELD`, default `name`) |
 | `ref_href_template` | `str.format`-style template(s) used to build the link href for a `:link`-transformed `<field>_ref` column; `\|`-separate multiple templates for a fallback chain (overrides `TABULAR_REF_HREF_TEMPLATE`, default `https://www.openstreetmap.org/?mlat={lat}&mlon={lon}#map=17/{lat}/{lon}`) |
+| `layout` | `cards` renders one card per record instead of a table; see [Card layout](#card-layout). Any other value is an error; without `layout` the output is a plain table |
+| `title_field`, `link_field`, `meta_fields`, `body_fields`, `markdown_fields`, `copy_fields`, `image_fields`, `icon_template`, `heading_level` | Card-layout parameters, only used with `layout="cards"`; see [Card layout](#card-layout) |
 
 ## Data formats
 
@@ -325,7 +328,8 @@ different field.
 | `TABULAR_SHORTCODE` | `"table"` | Shortcode name |
 | `TABULAR_DATA_ROOT` | *(Pelican `PATH`)* | Root directory for data files; absolute or relative to `pelicanconf.py` |
 | `TABULAR_FIELDS` | `[]` | Default field list (empty = auto-detect from data) |
-| `TABULAR_FIELD_LABELS` | `{}` | Global map of field key → display label |
+| `TABULAR_FIELD_LABELS` | `{}` | Global map of field key → display label (a string or a language → string mapping) |
+| `TABULAR_GROUP_LABELS` | `{}` | Display text for group values: `{field: {group value: text or {lang: text}}}`. Used by group headers in plain tables and by [card layout](#card-layout) group titles; values without an entry display as themselves. See [Group labels](docs/i18n.md#group-labels) |
 | `TABULAR_COUNT_TEMPLATE` | `"{n} rows"` | Row-count string below the table; `{n}` is replaced with the count |
 | `TABULAR_GROUP_COUNT_TEMPLATE` | `"{n} rows"` | Count string inside group-header rows |
 | `TABULAR_DATE_FORMAT` | `""` | Global `strftime` pattern for date/datetime cells (empty = ISO format). Per-shortcode `date_format` overrides it |
@@ -388,6 +392,51 @@ When `aggregate` is set, rows sharing a `group_by` key are collapsed into a sing
 ## Column anchors
 
 Every `<th>` element has an `id` attribute derived from the column label (e.g., `id="osm-col--title"`). These can be used as fragment links within the page. IDs are unique within a table; duplicate slugs get a numeric suffix (`-2`, `-3`, …).
+
+## Card layout
+
+`layout="cards"` renders each record as a card (a list of `<li>`) instead of a
+table row, for things like link lists. It is a separate output mode: it cannot
+be combined with `view=` and has no search, filter or sort controls.
+
+```
+{% table data/sites.yaml layout="cards" group_by="group"
+   title_field="name" link_field="url" meta_fields="host"
+   body_fields="note" markdown_fields="note"
+   copy_fields="feed" image_fields="badge"
+   icon_template="https://www.google.com/s2/favicons?domain={host}&sz=64" %}
+```
+
+| Parameter | Description |
+|-----------|-------------|
+| `title_field` | **Required.** Field shown as the card title (an `<h3>`) |
+| `link_field` | Field holding a URL. When present the title is a link; the scheme must be one `cell_value` allows (`http`, `https`, `mailto`, `tel` or none) |
+| `meta_fields` | Comma-separated fields shown under the title as secondary text |
+| `body_fields` | Comma-separated fields shown in the card body |
+| `markdown_fields` | Comma-separated fields rendered as inline Markdown (links, `*emphasis*`, `**strong**`, `` `code` ``) — no block elements, links are scheme-checked. All other fields are escaped |
+| `copy_fields` | Comma-separated fields; each with a value becomes a button that copies it to the clipboard. The button text is the field's label (`TABULAR_FIELD_LABELS` / `field_labels`, which may be per language) |
+| `image_fields` | Comma-separated fields holding image URLs (`http`/`https`/relative); each is a lazy `<img>` using the title as `alt`, wrapped in a link to `link_field` when there is one |
+| `icon_template` | Template for a small icon, e.g. a favicon service URL. Only plain `{field}` replacement fields are allowed (fields of the record, or `host`); attribute access, indexing, `!conversions` and `:format specs` are errors. Each value is percent-encoded before insertion and the final URL must use `http`, `https` or no scheme. Because each value is fully percent-encoded, the template must spell out the scheme and host itself; a single field cannot stand for a whole URL (it would give an unloadable relative path). No icon is rendered (and nothing fails) for a record where a used field has no value |
+| `heading_level` | Integer 2–5 (default 2): the level of group titles. Card titles use the next level, so the default is `<h2>` / `<h3>` |
+| `group_by` | Same as for tables, but each group becomes a `<section>` with an `<h2>` titled by `TABULAR_GROUP_LABELS` (several fields are joined with ` / `). Rows whose group value is empty go in a section without a heading |
+| `sort_by`, `sort_order`, `date_format`, `field_labels`, `lang` | Work as for tables. `fields`, `hidden`, `aggregate` and `group_summary_at` are ignored |
+
+`host` is a virtual field: the hostname of `link_field`'s URL. It can be listed
+in `meta_fields`/`body_fields` or used in `icon_template`. A non-empty `host`
+field in the data takes precedence. A field with no value (missing, `null`,
+empty string) never produces an element. Record translations
+(`TABULAR_TRANSLATIONS`) apply as usual, except that the fields used for
+`link_field`, `copy_fields` and `image_fields` must not be translated.
+
+The page automatically includes `static/pelican_tabular/css/tabular-cards.css`
+and `static/pelican_tabular/js/tabular.js` (once, even when the page also has a
+`view=` table). The script only adds the copy behaviour here: a click on a
+`[data-tabular-copy]` button calls `navigator.clipboard.writeText` and announces
+"Copied" / "Copy failed" once through a live region (shown as a short toast), without changing the button's text or size. These
+two texts are the `copied` and `copy_failed` messages (built in for English,
+Traditional Chinese and Japanese; override them with `TABULAR_MESSAGES`).
+
+The copy buttons need the Clipboard API, which browsers only provide on secure origins (HTTPS or `localhost`); where it is missing the buttons are hidden. A full example, including a three-language setup, is in [docs/cards.md](docs/cards.md).
 
 ## CSS / JS
 
