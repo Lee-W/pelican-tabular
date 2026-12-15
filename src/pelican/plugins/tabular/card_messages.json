@@ -1,0 +1,14 @@
+{
+  "en": {
+    "copied": "Copied",
+    "copy_failed": "Copy failed"
+  },
+  "ja": {
+    "copied": "コピーしました",
+    "copy_failed": "コピーできませんでした"
+  },
+  "zh-Hant": {
+    "copied": "已複製",
+    "copy_failed": "複製失敗"
+  }
+}

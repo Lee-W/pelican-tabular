@@ -105,6 +105,51 @@
     return url.href;
   }
 
+  // Copy buttons of the card layout (`[data-tabular-copy]`). Never throws: a
+  // missing or rejecting clipboard is reported, not raised. Feedback is spoken
+  // once, through the wrapper's live region; the button keeps its name and size
+  // and only gets `data-copy-state` for styling.
+  const resetTimers = new WeakMap();
+  const clipboardOf = (options) => ("clipboard" in options ? options.clipboard : host.navigator?.clipboard);
+  const canCopy = (clipboard) => Boolean(clipboard) && typeof clipboard.writeText === "function";
+  function later(owner, callback, ms) {
+    clearTimeout(resetTimers.get(owner));
+    resetTimers.set(owner, setTimeout(callback, ms));
+  }
+  async function copyFromButton(button, options = {}) {
+    const clipboard = clipboardOf(options);
+    const words = componentI18n(button).words || {};
+    let state = "done";
+    try {
+      if (!canCopy(clipboard)) throw new Error("no clipboard");
+      await clipboard.writeText(button.dataset.tabularCopy ?? "");
+    } catch { state = "failed"; }
+    const message = state === "done" ? (words.copied || "Copied") : (words.copy_failed || "Copy failed");
+    const resetMs = options.resetMs ?? 2000;
+    button.dataset.copyState = state;
+    later(button, () => { delete button.dataset.copyState; }, resetMs);
+    const status = button.closest(".tabular-cards-wrapper")?.querySelector("[data-tabular-copy-status]");
+    if (status) {
+      status.textContent = message;
+      // One timer per live region, so a later message is never cleared early.
+      later(status, () => { status.textContent = ""; }, resetMs);
+    }
+    return state;
+  }
+  function onCopyClick(event, options = {}) {
+    const button = event.target?.closest?.("[data-tabular-copy]");
+    return button ? copyFromButton(button, options) : undefined;
+  }
+  // Without the Clipboard API (e.g. an insecure origin) the buttons could only fail.
+  function hideCopyWithoutClipboard(root = document, options = {}) {
+    if (canCopy(clipboardOf(options))) return;
+    root.querySelectorAll("[data-tabular-copy]").forEach((button) => {
+      button.hidden = true;
+      const actions = button.closest(".tabular-card-actions");
+      if (actions) actions.hidden = [...actions.querySelectorAll("[data-tabular-copy]")].every((b) => b.hidden);
+    });
+  }
+
   function legacyValue(cell) {
     const value = (cell.dataset.sortValue ?? cell.textContent).trim();
     if (!value) return null;
@@ -353,14 +398,16 @@
   }
 
   function init(root = document) {
+    hideCopyWithoutClipboard(root);
     if (api.initViews) api.initViews(root);
     root.querySelectorAll(".osm-place-list").forEach((table) => initTable(table));
   }
   const api = { init, initTable, matches, compare, readState, stateURL, initialState,
-    formatMessage, componentI18n, normalizeSearch };
+    formatMessage, componentI18n, normalizeSearch, copyFromButton, onCopyClick, hideCopyWithoutClipboard };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof document !== "undefined") {
     host.Tabular = api;
+    document.addEventListener("click", (event) => { onCopyClick(event)?.catch(() => {}); });
     const start = () => { init(); host.dispatchEvent(new Event("tabular:ready")); };
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });
     else start();

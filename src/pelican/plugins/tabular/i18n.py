@@ -366,3 +366,20 @@ def value_lang(record: Mapping[str, Any], field: str) -> str:
 
 
 CATALOG = Catalog(Path(__file__).with_name("messages.json"))
+# Card-only messages live in their own catalog so that the component payload of
+# plain tables and views (which embeds every ``CATALOG`` message) is unchanged.
+CARD_CATALOG = Catalog(Path(__file__).with_name("card_messages.json"))
+
+
+def split_card_messages(messages: Any) -> tuple[Any, dict[str, Any]]:
+    """Separate ``TABULAR_MESSAGES`` overrides that belong to the card catalog.
+
+    Anything that is not a card message (including unknown names and non-mapping
+    values) stays in the first result, so ``CATALOG.resolve`` reports it exactly
+    as before.
+    """
+    if not isinstance(messages, Mapping):
+        return messages, {}
+    card = {k: v for k, v in messages.items() if k in CARD_CATALOG.defaults}
+    rest = {k: v for k, v in messages.items() if k not in CARD_CATALOG.defaults}
+    return rest, card

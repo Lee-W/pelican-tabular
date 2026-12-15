@@ -34,6 +34,7 @@ def render_table_body(
     css_prefix: str = "osm",
     id_prefix: str = "osm-group--",
     used_ids: set[str] | None = None,
+    group_label: Callable[[str, Any], str] | None = None,
 ) -> str:
     """Render prepared rows and nested group headers without owning cell policy.
 
@@ -43,6 +44,8 @@ def render_table_body(
     lookup); callers with richer field access (dotted paths, resolved
     references, ...) can pass their own to keep group headers consistent with
     how they resolve ``group_by``/``group_summary_at`` elsewhere.
+    ``group_label(field, value)`` may return the display text of a group header
+    (it is escaped here); ids and counts keep using the raw group value.
     """
     key_of = group_key_value or _default_group_key_value
     ids = used_ids if used_ids is not None else set()
@@ -95,6 +98,11 @@ def render_table_body(
                 else ""
             )
             suffix = group_suffix(row, group_summary_at[depth]) if group_suffix else ""
+            title = (
+                group_label(group_summary_at[depth], value)
+                if group_label
+                else str(value)
+            )
             parts.append(
                 f'<tr class="{css_prefix}-group-header'
                 f' {css_prefix}-group-header--depth-{depth}"'
@@ -105,7 +113,7 @@ def render_table_body(
                 f'<span class="{css_prefix}-group-header-toggle"'
                 ' data-tabular-group-toggle aria-hidden="true">▾</span>'
                 f'<strong class="{css_prefix}-group-header-title"'
-                f" data-tabular-group-title>{html.escape(str(value))}</strong>"
+                f" data-tabular-group-title>{html.escape(title)}</strong>"
                 f"{count}{suffix}</td></tr>"
             )
         previous = key

@@ -1,0 +1,123 @@
+/* Card layout (layout="cards"). Loaded only by pages that use it. */
+.tabular-cards-wrapper {
+  --tabular-bg: var(--color-background-main, #fff);
+  --tabular-surface: var(--color-background-secondary, #f6f7f9);
+  --tabular-text: var(--color-content-main, #243044);
+  --tabular-muted: var(--color-content-secondary, #647086);
+  --tabular-border: var(--color-background-contrast, #dce1e8);
+  --tabular-accent: var(--brand, #3159ab);
+  /* Adjustable: minimum card width, gap between cards, inner padding of a card. */
+  --tabular-card-min-width: max(16rem, 240px);
+  --tabular-card-gap: 14px;
+  --tabular-card-padding: 14px;
+  --tabular-card-border-width: 1px;
+  color: var(--tabular-text);
+  font-family: inherit;
+  line-height: 1.5;
+  margin-block: 1.5em;
+  /* Fill the available width whatever the content: a shrink-to-fit wrapper (e.g.
+     in a centered column flex container) would change the column count with text. */
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+.tabular-cards-wrapper *, .tabular-cards-wrapper *::before { box-sizing: border-box; }
+.tabular-cards-wrapper a { color: var(--tabular-accent); text-decoration-thickness: 1px; text-underline-offset: .2em; }
+.tabular-cards-wrapper :is(a, button):focus-visible { outline: 3px solid var(--tabular-accent); outline-offset: 3px; }
+
+.tabular-card-group + .tabular-card-group { margin-top: 2em; }
+.tabular-cards-wrapper .tabular-card-group-title { font-size: 1.2em; margin: 0 0 .6em; }
+
+.tabular-cards-wrapper .tabular-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--tabular-card-min-width)), 1fr));
+  gap: var(--tabular-card-gap);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+/* A vertical stack, so actions and images sit at the bottom of cards that share a row. */
+.tabular-cards-wrapper .tabular-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: var(--tabular-card-padding);
+  margin: 0;
+  background: var(--tabular-surface);
+  border: var(--tabular-card-border-width) solid var(--tabular-border);
+  border-radius: 8px;
+  min-width: 0;
+  /* Break only where the text does not fit, preferring natural break points. */
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+.tabular-cards-wrapper .tabular-card::before { content: none; }
+.tabular-cards-wrapper .tabular-card > * { margin: 0; min-width: 0; }
+.tabular-cards-wrapper .tabular-card-icon {
+  position: absolute; inset-block-start: var(--tabular-card-padding); inset-inline-start: var(--tabular-card-padding);
+  width: 32px; height: 32px; border-radius: 4px;
+}
+.tabular-cards-wrapper .tabular-card-icon ~ :is(.tabular-card-title, .tabular-card-meta:first-of-type) {
+  padding-inline-start: 42px;
+}
+/* Leave room for the absolutely positioned icon whatever follows it (title, meta,
+   body, images or actions). */
+.tabular-cards-wrapper .tabular-card-icon + * { min-height: 32px; padding-inline-start: 42px; }
+.tabular-cards-wrapper .tabular-card:has(> .tabular-card-icon:only-child) { min-height: calc(32px + 2 * (var(--tabular-card-padding) + var(--tabular-card-border-width))); }
+.tabular-cards-wrapper .tabular-card-title { font-size: 1.05em; font-weight: 600; line-height: 1.35; }
+.tabular-cards-wrapper .tabular-card-meta { color: var(--tabular-muted); font-size: .875em; }
+.tabular-cards-wrapper .tabular-card-body { font-size: .95em; }
+.tabular-cards-wrapper .tabular-card-body :is(p, ul) { margin: 0; }
+.tabular-cards-wrapper .tabular-card-actions,
+.tabular-cards-wrapper .tabular-card-images { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* Images come first, actions last; the last block sits at the card's bottom. */
+.tabular-cards-wrapper .tabular-card > :is(.tabular-card-actions, .tabular-card-images) { margin-top: auto; padding-top: 6px; }
+.tabular-cards-wrapper .tabular-card > .tabular-card-images:has(+ .tabular-card-actions) { margin-top: 0; }
+.tabular-cards-wrapper .tabular-card-images img { display: block; max-width: 100%; height: auto; }
+.tabular-cards-wrapper .tabular-card-copy {
+  color: inherit; font: inherit; font-size: .875em; cursor: pointer;
+  background: var(--tabular-bg); border: 1px solid var(--tabular-border); border-radius: 5px;
+  padding: 4px 10px; min-height: 32px; margin: 0; box-shadow: none; width: auto;
+  transition: background .15s, border-color .15s;
+}
+.tabular-cards-wrapper .tabular-card-copy:hover { border-color: var(--tabular-accent); }
+.tabular-cards-wrapper .tabular-card-copy[data-copy-state="done"] { border-color: var(--tabular-accent); color: var(--tabular-accent); }
+.tabular-cards-wrapper .tabular-card-copy[data-copy-state="failed"] { border-color: #ac2a3e; color: #ac2a3e; }
+.tabular-cards-wrapper [hidden] { display: none !important; }
+/* Live region: spoken once, and shown as a toast so the button never changes size.
+   Never use display:none, visibility:hidden or [hidden] on it: screen readers skip
+   live regions that enter the accessibility tree together with their text. While
+   empty it is visually hidden (clipped) but still present. */
+.tabular-cards-wrapper .tabular-cards-status {
+  position: fixed; inset-block-end: 1rem; inset-inline-start: 0; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap; pointer-events: none;
+}
+.tabular-cards-wrapper .tabular-cards-status:not(:empty) {
+  inset-inline: 1rem; margin: 0 auto; width: fit-content; height: auto; max-width: calc(100% - 2rem); overflow: visible; clip-path: none; white-space: normal;
+  padding: 6px 14px; border-radius: 6px; background: var(--tabular-text); color: var(--tabular-bg);
+  font-size: .9em; text-align: center; z-index: 10;
+}
+
+@media (max-width: 520px) {
+  .tabular-cards-wrapper .tabular-cards { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (prefers-color-scheme: dark) {
+  .tabular-cards-wrapper {
+    --tabular-bg: var(--color-background-main, #18202d); --tabular-surface: var(--color-background-secondary, #202b3b); --tabular-text: var(--color-content-main, #e4e9f2);
+    --tabular-muted: var(--color-content-secondary, #a9b7ce); --tabular-border: var(--color-background-contrast, #3b4960);
+    --tabular-accent: color-mix(in srgb, var(--brand, #a9c5ff) 52%, white);
+  }
+}
+.theme-dark .tabular-cards-wrapper, .dark .tabular-cards-wrapper, [data-theme="dark"] .tabular-cards-wrapper {
+  --tabular-bg: var(--color-background-main, #18202d); --tabular-surface: var(--color-background-secondary, #202b3b); --tabular-text: var(--color-content-main, #e4e9f2);
+  --tabular-muted: var(--color-content-secondary, #a9b7ce); --tabular-border: var(--color-background-contrast, #3b4960);
+  --tabular-accent: color-mix(in srgb, var(--brand, #a9c5ff) 52%, white);
+}
+.theme-light .tabular-cards-wrapper, [data-theme="light"] .tabular-cards-wrapper {
+  --tabular-bg: var(--color-background-main, #fff); --tabular-surface: var(--color-background-secondary, #f6f7f9); --tabular-text: var(--color-content-main, #243044);
+  --tabular-muted: var(--color-content-secondary, #647086); --tabular-border: var(--color-background-contrast, #dce1e8);
+  --tabular-accent: var(--brand, #3159ab);
+}
+@media (prefers-reduced-motion: reduce) { .tabular-cards-wrapper * { transition: none !important; } }

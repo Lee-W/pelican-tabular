@@ -10,6 +10,7 @@ import re
 import shlex
 import string
 from collections import defaultdict
+from collections.abc import Callable
 from io import StringIO
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,7 @@ from pelican.contents import Article, Page
 from pelican import signals
 
 from .assets import register_assets
+from .cards import parse_card_options, render_cards
 from .core import (
     cell_value as _cell_value,
 )
@@ -40,6 +42,7 @@ from .core import (
     sort_key as _sort_key,
 )
 from .i18n import (
+    CARD_CATALOG,
     CATALOG,
     Message,
     component_attrs,
@@ -48,6 +51,7 @@ from .i18n import (
     localized_text,
     other_template,
     project_record,
+    split_card_messages,
     validate_message,
     value_lang,
 )
@@ -136,6 +140,7 @@ def _resolve_settings(pelican_settings: dict[str, Any]) -> dict[str, Any]:
         "shortcode": pelican_settings.get("TABULAR_SHORTCODE", DEFAULT_SHORTCODE),
         "fields": pelican_settings.get("TABULAR_FIELDS", []),
         "field_labels": pelican_settings.get("TABULAR_FIELD_LABELS", {}),
+        "group_labels": pelican_settings.get("TABULAR_GROUP_LABELS", {}),
         "count_template": _resolve_count_template(pelican_settings),
         "group_count_template": _resolve_group_count_template(pelican_settings),
         "date_format": pelican_settings.get("TABULAR_DATE_FORMAT", ""),
@@ -229,6 +234,41 @@ def _aggregate_field(op: str, field: str, places: list[dict[str, Any]]) -> Any:
         return _format_number(max(values))
     log.warning("pelican-tabular: unknown aggregate op %r for field %r", op, field)
     return ""
+
+
+# --- group labels --------------------------------------------------------------
+
+
+def _make_group_labeler(group_labels: Any, lang: str) -> Callable[[str, Any], str]:
+    """Build ``(group_by token, value) -> display text`` from ``TABULAR_GROUP_LABELS``.
+
+    ``TABULAR_GROUP_LABELS`` maps a field to ``{group value: text or {lang: text}}``.
+    Text is resolved like ``TABULAR_FIELD_LABELS`` (see ``localized_text``);
+    values without an entry display as themselves.
+    """
+    labels = mapping(group_labels or {}, "TABULAR_GROUP_LABELS")
+    for name, per_field in labels.items():
+        mapping(per_field, f"TABULAR_GROUP_LABELS.{name}")
+
+    def label(token: str, value: Any) -> str:
+        shown = str(value)
+        per_field = labels.get(_field_transform(token)[0])
+        if not per_field:
+            return shown
+        for key in (value, shown):
+            try:
+                if key in per_field:
+                    return localized_text(
+                        per_field[key],
+                        lang,
+                        fallback=shown,
+                        path=f"TABULAR_GROUP_LABELS.{token}.{shown}",
+                    )
+            except TypeError:  # unhashable group value
+                continue
+        return shown
+
+    return label
 
 
 # --- kwarg parsers -----------------------------------------------------------
@@ -969,6 +1009,7 @@ def _render_table_html(
     date_format: str = "",
     aria_columns: set[str] | None = None,
     ref_ctx: RefRenderContext | None = None,
+    group_label: Callable[[str, Any], str] | None = None,
 ) -> str:
     aria_columns = aria_columns or set()
     ref_ctx = ref_ctx or RefRenderContext(
@@ -1082,6 +1123,7 @@ def _render_table_html(
         text_count=group_count_is_text,
         used_ids=used_ids,
         group_key_value=lambda row, f: _group_key_value(row, f, ref_ctx),
+        group_label=group_label,
     )
     if body:
         parts.append(body)
@@ -1116,6 +1158,8 @@ def _replace_match(
     ref_errors: list[str],
     view_ids: set[str] | None = None,
     query_prefixes: set[str] | None = None,
+    card_ids: set[str] | None = None,
+    layouts: set[str] | None = None,
 ) -> str:
     raw = match.group(1)
     try:
@@ -1123,6 +1167,13 @@ def _replace_match(
     except ValueError as exc:
         log.error("pelican-tabular: %s", exc)
         return f'<p class="tabular-error">{html.escape(str(exc))}</p>'
+
+    layout = kwargs.get("layout")
+    if layout is not None and layout != "cards":
+        raise ValueError(f"unknown layout {layout!r}; available layouts: cards")
+    cards = layout == "cards"
+    if cards and "view" in kwargs:
+        raise ValueError('layout="cards" cannot be combined with view=')
 
     view_settings = mapping(settings.get("views", {}), "TABULAR_VIEWS").get(
         kwargs.get("view", ""), {}
@@ -1132,7 +1183,8 @@ def _replace_match(
         view_settings.get("lang") if isinstance(view_settings, dict) else None,
         settings.get("lang"),
     )
-    words = CATALOG.resolve(lang, settings.get("messages", {}), path="TABULAR_MESSAGES")
+    main_messages, card_messages = split_card_messages(settings.get("messages", {}))
+    words = CATALOG.resolve(lang, main_messages, path="TABULAR_MESSAGES")
     for setting, message in (
         ("count_override", "row_count"),
         ("group_count_override", "group_count"),
@@ -1227,7 +1279,7 @@ def _replace_match(
                 **view,
             }
             config["messages"] = {
-                **settings.get("messages", {}),
+                **split_card_messages(settings.get("messages", {}))[0],
                 **mapping(view.get("messages", {}), "messages"),
             }
             if not config.get("fields"):
@@ -1293,17 +1345,54 @@ def _replace_match(
         raise ValueError(
             "TABULAR_TRANSLATIONS.fields: group fields must stay canonical"
         )
+    group_label = _make_group_labeler(settings.get("group_labels"), lang)
+    labels = {
+        k: localized_text(v, lang, fallback=k, path=f"TABULAR_FIELD_LABELS.{k}")
+        for k, v in merged_labels.items()
+    }
+    card_options = parse_card_options(kwargs, _parse_csv_kwarg) if cards else None
+    if (
+        card_options
+        and translation
+        and card_options.structural_fields & set(translation.get("fields", []))
+    ):
+        raise ValueError(
+            "TABULAR_TRANSLATIONS.fields: card link, copy and image fields"
+            " must stay canonical"
+        )
     rows = [
         project_record(row, lang, translation, path="TABULAR_TRANSLATIONS")
         for row in rows
     ]
+    if card_options:
+        if sort_by:
+            rows = sorted(
+                rows,
+                key=lambda r: _sort_key(_field_value(r, sort_by, ref_ctx)),
+                reverse=sort_order.lower() == "desc",
+            )
+        if group_by:
+            rows = _collapse_rows(rows, group_by, {}, ref_ctx)
+        card_words = CARD_CATALOG.resolve(lang, card_messages, path="TABULAR_MESSAGES")
+        result = render_cards(
+            rows,
+            card_options,
+            group_by=group_by,
+            get_value=lambda row, token: _field_value(row, token, ref_ctx),
+            group_key=lambda row, token: _group_key_value(row, token, ref_ctx),
+            group_label=group_label,
+            field_labels=labels,
+            wrapper_attrs=component_attrs(lang, card_words),
+            date_format=date_format,
+            used_ids=card_ids,
+        )
+        if layouts is not None and result:
+            layouts.add("cards")
+        return result
     return _render_table_html(
         rows,
         fields=fields,
-        field_labels={
-            k: localized_text(v, lang, fallback=k, path=f"TABULAR_FIELD_LABELS.{k}")
-            for k, v in merged_labels.items()
-        },
+        field_labels=labels,
         hidden=hidden,
         sort_by=sort_by,
         sort_order=sort_order,
@@ -1318,6 +1407,7 @@ def _replace_match(
         date_format=date_format,
         aria_columns=aria_columns,
         ref_ctx=ref_ctx,
+        group_label=group_label,
     )
 
 
@@ -1354,6 +1444,8 @@ def _process_content(
     resolved_ref_errors: list[str] = ref_errors if ref_errors is not None else []
     view_ids: set[str] = set()
     query_prefixes: set[str] = set()
+    card_ids: set[str] = set()
+    layouts: set[str] = set()
 
     def replace(m: re.Match[str]) -> str:
         try:
@@ -1368,6 +1460,8 @@ def _process_content(
                 ref_errors=resolved_ref_errors,
                 view_ids=view_ids,
                 query_prefixes=query_prefixes,
+                card_ids=card_ids,
+                layouts=layouts,
             )
         except (ValueError, TypeError) as exc:
             resolved_ref_errors.append(str(exc))
@@ -1389,14 +1483,25 @@ def _process_content(
         flags=re.DOTALL,
     )
     content._content = pattern.sub(replace, source)
-    if view_ids:
-        # Selecting a view opts into its assets; existing themes need no edits.
+    if view_ids or layouts:
+        # Selecting a view or the card layout opts into its assets; existing
+        # themes need no edits. The script is shared and added once.
         asset_url = html.escape(settings.get("siteurl", ""), quote=True)
+        base = f"{asset_url}/static/pelican_tabular"
+        stylesheets = [
+            name
+            for name, used in (
+                ("tabular.css", bool(view_ids)),
+                ("tabular-cards.css", "cards" in layouts),
+            )
+            if used
+        ]
         content._content += (
-            f'<link rel="stylesheet" href="{asset_url}'
-            '/static/pelican_tabular/css/tabular.css">'
-            f'<script src="{asset_url}/static/pelican_tabular/js/tabular.js"'
-            " defer></script>"
+            "".join(
+                f'<link rel="stylesheet" href="{base}/css/{name}">'
+                for name in stylesheets
+            )
+            + f'<script src="{base}/js/tabular.js" defer></script>'
         )
 
 

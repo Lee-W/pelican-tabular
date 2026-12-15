@@ -184,6 +184,27 @@ def collapse_rows(
     return result
 
 
+LINK_SCHEMES = frozenset({"", "http", "https", "mailto", "tel"})
+_HREF_SAFE = ":/?#[]@!$&'()*+,;="
+
+
+def safe_href(
+    href: Any,
+    *,
+    schemes: frozenset[str] = LINK_SCHEMES,
+    safe: str = _HREF_SAFE,
+) -> str | None:
+    """Return a quoted URL when its scheme is allowed, otherwise ``None``.
+
+    The default arguments are the rule ``cell_value`` applies to link cells.
+    The result is not HTML-escaped; callers that put it in an attribute using
+    something other than ``cell_value`` should escape it.
+    """
+    if urlsplit(str(href)).scheme.lower() not in schemes:
+        return None
+    return quote(str(href), safe=safe)
+
+
 def cell_value(
     value: Any, *, date_format: str = "", aria_label: str | None = None
 ) -> str:
@@ -198,17 +219,11 @@ def cell_value(
     if isinstance(value, dict):
         href = value.get("href") or value.get("url", "")
         text = value.get("text") or value.get("label") or href
-        if href and urlsplit(str(href)).scheme.lower() in (
-            "",
-            "http",
-            "https",
-            "mailto",
-            "tel",
-        ):
-            safe_href = quote(str(href), safe=":/?#[]@!$&'()*+,;=")
+        safe = safe_href(href) if href else None
+        if safe is not None:
             safe_text = html.escape(str(text))
             aria = f' aria-label="{html.escape(str(aria_label))}"' if aria_label else ""
-            return f'<a href="{safe_href}"{aria}>{safe_text}</a>'
+            return f'<a href="{safe}"{aria}>{safe_text}</a>'
         return html.escape(str(text))
     if isinstance(value, list):
         if len(value) > 1:
