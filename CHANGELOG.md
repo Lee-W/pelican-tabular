@@ -1,3 +1,9 @@
+## 0.11.0 (2026-12-15)
+
+### Feat
+
+- add card layout and translated group labels
+
 ## 0.10.2 (2026-10-04)
 
 ### Fix
